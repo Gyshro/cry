@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Árvore de Corações</title>
+<style>
+  :root{ --bg:#ffd6e0; }
+  html,body{ height:100%; margin:0; font-family: Arial, Helvetica, sans-serif; background:var(--bg); -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;}
+  canvas { position: absolute; left:0; top:0; display:block; z-index:0; }
+
+  /* botão "O que é isso?" */
+  #playBtn {
+    position: fixed;
+    left: 18px;
+    top: 18px;
+    z-index: 5;
+    background: linear-gradient(180deg,#ff6fa1,#ff3b7a);
+    color: white;
+    border: none;
+    padding: 10px 14px;
+    font-size: 16px;
+    border-radius: 10px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.18);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #playBtn:active { transform: translateY(1px); }
+
+  #textContainer {
+    position: absolute;
+    top: 4vh;
+    right: 4vw;
+    width: 42%;
+    max-width: 520px;
+    min-width: 260px;
+    max-height: 92vh;
+    background: rgba(255,255,255,0.95);
+    border-radius: 12px;
+    padding: 18px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.15);
+    overflow-y: auto;
+    line-height: 1.6;
+    font-size: 1.05rem;
+    color: #4b2e0d;
+    display: none;
+    z-index: 2;
+  }
+
+  /* mobile: texto ocupa largura e fica abaixo da árvore quando abrir */
+  @media (max-width: 820px) {
+    #textContainer {
+      position: relative;
+      top: auto;
+      right: auto;
+      left: 5%;
+      width: 90%;
+      margin: 8vh auto;
+      max-width: none;
+    }
+  }
+  /* pequeno ajuste para emojis grandes */
+  .emoji {
+    display:inline-block;
+    line-height:1;
+  }
+</style>
+</head>
+<body>
+
+<button id="playBtn">O que é isso?</button>
+<audio id="musica" src="chora.mp3" preload="auto"></audio>
+
+<canvas id="treeCanvas"></canvas>
+<div id="textContainer" aria-live="polite"></div>
+
+<script>
+/* ---------- Config e canvas ---------- */
+const canvas = document.getElementById('treeCanvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+
+function resizeCanvas(){
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', () => {
+  resizeCanvas();
+  // opcional: não regeneramos para não interromper animação
+});
+
+/* ---------- Parâmetros da árvore ---------- */
+let trunkHeight = 0;
+const fullTrunkHeight = () => canvas.height * 0.38;
+let hearts = [];
+let heartCount = 240; // maior densidade
+let treeOffsetX = 0;
+let treeMoveLeft = false;
+let animationFinished = false;
+let animationStarted = false; // NÃO inicia anim automaticamente
+
+/* ---------- Símbolos (cores e emojis) ---------- */
+const colorPool = [
+  "#ff4d6d","#ff1a4d","#ff8095","#ff99aa","#ffccd5",
+  "#ff6b00","#ffd400","#8bc34a","#00bcd4","#3f51b5",
+  "#9c27b0","#ff4081","#ff9800"
+];
+const emojiPool = ["❤️","💜","💙","💛","💚","🧡","🤍","💖","💕","💗","💘"];
+
+/* Função que retorna aleatoriamente cor (prefixo '#') ou emoji (string sem '#') */
+function randomSymbol(){
+  if (Math.random() < 0.32) {
+    return emojiPool[Math.floor(Math.random()*emojiPool.length)];
+  } else {
+    return colorPool[Math.floor(Math.random()*colorPool.length)];
+  }
+}
+
+/* ---------- Geração de corações (mais próximos, densos) ---------- */
+function generateHearts() {
+  hearts = [];
+  const centerX = canvas.width / 2;
+  const topY = canvas.height - fullTrunkHeight() - 20;
+  const maxRadius = Math.min(canvas.width * 0.28, 160);
+
+  for (let i=0;i<heartCount;i++){
+    // densidade: raio com leve bias para valores menores (mais concentrado)
+    const r = Math.pow(Math.random(), 0.6) * maxRadius;
+    const ang = Math.random() * Math.PI * 2;
+    const x = centerX + Math.cos(ang) * r + (Math.random()-0.5)*10;
+    const y = topY + Math.sin(ang) * (r*0.55) - Math.abs((r/6)) + (Math.random()-0.5)*12;
+
+    const symbol = randomSymbol();
+    const isColor = (typeof symbol === 'string' && symbol.startsWith('#'));
+    hearts.push({
+      x, y,
+      baseSize: Math.random()*1.1 + 0.9, // folhas maiores
+      symbol, isColor,
+      alpha: 0
+    });
+  }
+
+  // ordenar por y para desenhar de trás pra frente (melhor sobreposição)
+  hearts.sort((a,b)=> a.y - b.y);
+}
+generateHearts();
+
+/* ---------- Desenhar coração (forma) ---------- */
+function drawHeartShape(x,y,scale,color){
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(scale, scale);
+  ctx.beginPath();
+  // path simples estilizado (centro em 0,0). coordenadas pequenas para escala funcionar bem
+  ctx.moveTo(0, -6);
+  ctx.bezierCurveTo(-6, -16, -22, -10, -22, -2);
+  ctx.bezierCurveTo(-22, 8, -8, 18, 0, 24);
+  ctx.bezierCurveTo(8, 18, 22, 8, 22, -2);
+  ctx.bezierCurveTo(22, -10, 6, -16, 0, -6);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
+}
+
+/* ---------- Desenhar tronco e galhos ---------- */
+function drawTrunk(offsetX) {
+  const centerX = canvas.width/2 + offsetX;
+  const baseY = canvas.height;
+  const h = trunkHeight;
+
+  // tronco
+  ctx.fillStyle = "#7a3f18";
+  ctx.beginPath();
+  ctx.moveTo(centerX - 22, baseY);
+  ctx.quadraticCurveTo(centerX - 24, baseY - h*0.5, centerX - 18, baseY - h);
+  ctx.lineTo(centerX + 18, baseY - h);
+  ctx.quadraticCurveTo(centerX + 24, baseY - h*0.5, centerX + 22, baseY);
+  ctx.closePath();
+  ctx.fill();
+
+  // galhos (vários, com curvas)
+  ctx.strokeStyle = "#7a3f18";
+  ctx.lineWidth = Math.max(5, canvas.width*0.008);
+  ctx.lineCap = "round";
+
+  if (h > 40) {
+    ctx.beginPath();
+    ctx.moveTo(centerX, baseY - h*0.25);
+    ctx.bezierCurveTo(centerX + 40, baseY - h*0.35, centerX + 52, baseY - h*0.6, centerX + 90, baseY - h*0.75);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(centerX, baseY - h*0.45);
+    ctx.bezierCurveTo(centerX - 36, baseY - h*0.55, centerX - 72, baseY - h*0.8, centerX - 110, baseY - h*0.95);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(centerX, baseY - h*0.6);
+    ctx.bezierCurveTo(centerX + 20, baseY - h*0.7, centerX + 48, baseY - h*0.92, centerX + 70, baseY - h*1.05);
+    ctx.stroke();
+  }
+}
+
+/* ---------- Loop de animação (não iniciado automaticamente) ---------- */
+function animate(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // crescer tronco
+  if (trunkHeight < fullTrunkHeight()) trunkHeight += Math.max(1.8, canvas.height*0.0026);
+  else {
+    // corações surgem
+    let allVisible = true;
+    for (let h of hearts){
+      if (h.alpha < 1) { h.alpha = Math.min(1, h.alpha + 0.03 + Math.random()*0.02); allVisible = false; }
+    }
+    if (allVisible && !treeMoveLeft && !animationFinished) {
+      // aguarda um pouco e inicia movimento
+      setTimeout(()=> { treeMoveLeft = true; }, 700);
+    }
+  }
+
+  // mover árvore para esquerda quando pedimos
+  if (treeMoveLeft && treeOffsetX > -canvas.width*0.26) {
+    treeOffsetX -= Math.max(2.8, canvas.width*0.004);
+  } else if (treeMoveLeft && !animationFinished) {
+    animationFinished = true;
+    // mostrar texto após movimento terminar
+    setTimeout(showTextTyping, 220);
+  }
+
+  // desenhar tronco (com offset)
+  drawTrunk(treeOffsetX);
+
+  // desenhar corações (ordenados por y)
+  // recomendo desenhar os mais distantes primeiro; hearts já ordenado
+  for (let h of hearts){
+    ctx.globalAlpha = h.alpha;
+    if (h.isColor) {
+      // desenha forma colorida; scale proporcional ao baseSize
+      drawHeartShape(h.x + treeOffsetX, h.y, h.baseSize * 1.2, h.symbol);
+    } else {
+      // desenhar emoji centralizado
+      const fontSize = Math.max(18, Math.round(h.baseSize * 36));
+      ctx.font = `${fontSize}px serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      // emojis funcionam sem fillStyle — o glyph já tem cor
+      ctx.fillText(h.symbol, h.x + treeOffsetX, h.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // loop continua enquanto animationStarted for true
+  if (animationStarted) {
+    requestAnimationFrame(animate);
+  }
+}
+
+/* ---------- Texto que aparece palavra a palavra (VELOCIDADE REDUZIDA) ---------- */
+const textContainer = document.getElementById('textContainer');
+const fullText = `Perdição.
+
+Existe uma perdição na linha do destino ao lhe encontrar, em um tipo de emaranhado dentro de toda a beldade complexa que habita em você cujo cada filamento é como uma linha de algodão doce, assim fazendo juz a você. Mas também e contudo, cada detalhe seu é próximo à delicadeza de cada fibra suave que te tece, porque você é derivada dessa sutileza esbelta em que é bonito se perder e experimentar. Talvez seja dessa forma porque você é a mais bela construção de um caos que um dia lhe perpetuou, e as vezes fatores externos tentam romper os seus filamentos e deixar o seu lado doce amargo ou salgado, que infelizmente deveria ser um dos mais hediondos pecados a se fazer, mas... É como se cada ruptura apenas revelasse novos tons do seu ser, mais vibrantes e indomáveis e mais bonitos. Você carrega nos olhos a memória de tempestades, mas no sorriso a promessa de calmarias e de algo vislumbrante que só existe em você. E é nesse contraste que reside o feitiço que me mantém, porque perder me em você não é perturbador, é uma viagem da qual eu gostaria de fazer de novo e de novo se eu pudesse. Se o destino ousou me lançar nesse labirinto de fios doces e caos belo, aceito sem hesitar pois não há perdição mais digna de ser vivida do que aquela que atende pelo seu nome e pelas suas mínimas características que são contagiantes.
+
+Em cada esquina do seu labirinto, consigo não só ver o exímio encanto das suas unhas de sereia, ou o seu viciante fito com aquele semblante fatal que unicamente você faz ( e olha... que olhos, viu? ), e também não só aquela sua meia gargalhada tímida quando vê algo bobo e simplesmente ri. Consigo ver alguém que eu não esqueceria tão cedo ( na verdade, como poderia esquecer? ) caso um dia partisse, é reparável uma metamorfose em alguém que o tempo me prestigiou a enxergar em sua forma mais evoluída e mais completa, que foi do arquétipo de um mero casulo à alguém que tende a melhorar dia após dias, por mais que talvez seja cega de sí mesma quando se trata disso. E talvez seja justamente nessa cegueira diante de si mesma que te torna ainda mais especial e fascinável em todos os pequenos detalhes da sua existência, porque você é paradoxal. Você é pra si mesma uma contradição de ''não sou boa'', enquanto você exala um '' você é tudo aquilo que alguém poderia sonhar''. Você poderia facilmente ser escrita de uma ficção, mas escolheu existir ao invés de ser do campo das ideias, e agora o teu existir é como uma orquestra tão bela quanto a sua voz, em que cada partitura tocada vindo de você é como uma daquelas músicas calmas de Cazuza ou da sinfonia impecável da Marisa Monte, e isso me faz pensar que essas devem ser a sua trilha sonora enquanto você caminha e é observada por alguém aleatoriamente. 
+
+E então...
+
+Logo percebo: diante de toda essas canções que vem de você,
+
+diante de tantas letras, de tantas poesias e tantas alusões
+
+de repente, não há mais nada a ser dito.
+
+Apenas o silêncio,
+
+Diante de alguém que o mero silêncio já cita tudo a mais que eu gostaria de dizer
+
+A alguém tão completa
+
+Como você.
+
+Obrigado por existir.
+`;
+
+// dividir em palavras e digitar palavra-por-palavra
+let words = fullText.split(/\s+/);
+let idx = 0;
+
+function showTextTyping(){
+  textContainer.innerHTML = ""; 
+  textContainer.style.display = "block";
+  // rolagem suave ao aparecer
+  textContainer.scrollTop = 0;
+  // foco para acessibilidade
+  textContainer.setAttribute('tabindex', '-1');
+  textContainer.focus({preventScroll:true});
+
+  const BASE_DELAY = 340;   // <-- ajuste aqui: tempo base entre palavras (ms)
+  const PUNCT_DELAY = 760;  // <-- ajuste aqui: pausa maior ao final de frases (ms)
+
+  function typeWord(){
+    if (idx < words.length){
+      const w = words[idx];
+      textContainer.innerHTML += (idx===0?'':' ') + w;
+      idx++;
+      // delay por palavra
+      let delay = BASE_DELAY;
+      // pausa maior quando a palavra termina em pontuação forte
+      if (/[.!?]$/.test(w) || /\n/.test(w)) delay = PUNCT_DELAY;
+      // rolar para baixo conforme escreve
+      textContainer.scrollTop = textContainer.scrollHeight;
+      setTimeout(typeWord, delay);
+    } else {
+      // terminou
+    }
+  }
+  typeWord();
+}
+
+/* ---------- Iniciar animação SÓ após botão ser clicado ---------- */
+const playBtn = document.getElementById('playBtn');
+const audioEl = document.getElementById('musica');
+
+function startAnimationAndMusic(){
+  if (animationStarted) return;
+  animationStarted = true;
+
+  // tentativa de tocar áudio (retorna Promise)
+  const playPromise = audioEl.play();
+  if (playPromise !== undefined) {
+    playPromise.catch(()=> {
+      // se o play falhar por algum motivo, ignoramos — o clique já foi o gesto do usuário.
+    });
+  }
+
+  // esconder botão para não clicar de novo
+  playBtn.style.display = 'none';
+
+  // iniciar loop de animação
+  requestAnimationFrame(animate);
+}
+
+// ligar evento do botão
+playBtn.addEventListener('click', startAnimationAndMusic);
+
+/* ---------- Se quiser regenerar ao clicar no canvas (debug) ---------- */
+canvas.addEventListener('dblclick', ()=>{
+  // reiniciar animação para teste
+  trunkHeight = 0; treeOffsetX = 0; treeMoveLeft = false; animationFinished = false; idx=0;
+  generateHearts();
+  // reexibir botão para testes (opcional)
+  // playBtn.style.display = 'inline-block';
+});
+
+</script>
+</body>
+</html>
